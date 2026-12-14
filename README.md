@@ -29,3 +29,9 @@ The model trains on 80 seeded synthetic examples. Two features describe a drawn 
 These results describe a small constructed distribution. They do not demonstrate real plant identification, calibrated confidence, fairness or robustness to other changes. No student information is collected by the app. No third-party assets, libraries or external datasets are used.
 
 Created for Anıl Göktaş's educational competition entry on 14 December 2026. OpenAI Codex generated the project concept, implementation, synthetic data generator, drawings, copy, tests and documentation. The classifier itself runs locally in JavaScript at interaction time.
+
+## Classroom audit agent
+
+Choose Run audit below the main board. A local policy tests the selected model on 64 paired synthetic leaves, tries alternatives after failure and verifies the strongest passing candidate on a second fixed batch. The goal requires zero flips and a minimum number correct on both papers. Ties favor the current method, then the method with fewer inputs. A failed verification produces a hold. No further tuning uses that batch. Any proposed classroom change requires a click from the user. These are deterministic training and decision rules, not a language model.
+
+At 48 of 64, matched training triggers a search and hidden paper passes with 57 on selection and 52 on verification. At 55, verification vetoes the result. At 60, no candidate reaches verification. The two seeds are 4229 and 5120. The counts are specific to the generator and never represent real-world guarantees.
