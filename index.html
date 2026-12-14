@@ -30,6 +30,15 @@ details{margin-top:10px;border-top:1px solid #c0cebb}footer{font-size:13px;margi
 <canvas id="board" width="2080" height="950" role="img" aria-label="Two accuracy scores, predictions for 24 leaves, and a detailed specimen with model evidence"></canvas>
 <canvas id="compact" width="800" height="1510" role="img" aria-label="Selected leaf and accuracy on both sets"></canvas>
 <div class="explain" aria-live="polite" aria-atomic="true"><strong id="headline"></strong><p id="note"></p><p id="readout"></p></div>
+<section style="border-top:1px solid #a2b5a9;margin:22px 0 16px;padding:14px 0">
+<h2 style="font:normal 30px Georgia;margin:4px 0 8px">Can the result travel to a new batch?</h2>
+<p>Ask the audit agent to test the current model on 64 new leaves. It tries alternatives if the model misses your target or changes a prediction. A second batch checks its choice. Nothing is applied automatically.</p>
+<label for="target">Minimum correct on each paper</label>
+<select id="target" style="padding:10px;font-size:16px;background:#fff"><option value="48">48 of 64</option><option value="55">55 of 64</option><option value="60">60 of 64</option></select>
+<button id="auditGo">Run audit</button>
+<div id="trail" hidden style="margin-top:14px"><canvas id="ledger" width="2080" height="950" role="img" aria-label="Audit comparison of the chosen training method and its alternatives"></canvas><p id="trace" aria-live="polite"></p><button id="apply">Apply recommendation</button></div>
+<details><summary>How the audit decides</summary><p>This local agent follows fixed rules. It tests the selected method, then tries balanced or hidden paper if needed. It favors the highest worst-case count among candidates with zero flips that meet the minimum. It keeps the current method on ties and otherwise favors fewer inputs. One fresh batch can veto the choice. It never retunes against that batch. Both batches use fixed seeds so repeated runs reproduce the same illustrations and outcomes. Neither is part of the original set of 24.</p></details>
+</section>
 <details><summary>What the model sees, how it learns and what to try</summary>
 <p>Each illustration comes from two inputs. One is a continuous width score, which also controls the drawing. The other represents the backing paper, with +1 for gold and −1 for blue. The model receives those numbers directly. It never reads pixels or identifies real plants. The two fictional groups overlap in width.</p>
 <p>In matched training every broad-class leaf sits on gold and every slim-class leaf on blue. Balanced training pairs the same leaves with 20 gold and 20 blue sheets per class. Hide paper sets its feature to zero for both training and testing. The original test set follows the matched convention. Swapping reverses the convention for exactly the same leaves.</p>
@@ -135,9 +144,49 @@ function draw(c,z,small=false){
  }
  c.restore()
 }
+// Independent audit. No example from the classroom test is used for selection.
+function measure(m,seed){
+ const data=sample(64,seed),model=fit(m);
+ const pair=[false,true].map(f=>data.map(q=>infer(model,q,f)));
+ const [a,b]=pair.map(t=>t.filter(p=>p.ok).length);
+ const flips=pair[0].filter((p,i)=>p.pred!==pair[1][i].pred).length;
+ return {m,a,b,flips,low:Math.min(a,b)}
+}
+function inspect(m,min,seed=4229){
+ const pass=r=>r.flips===0&&r.low>=min;
+ const trials=[measure(m,seed)];
+ if(!pass(trials[0])){
+  for(const alt of [1,2])if(alt!==m)trials.push(measure(alt,seed));
+ }
+ const plan=trials.filter(pass).sort((x,y)=>y.low-x.low||Number(x.m!==m)-Number(y.m!==m)||y.m-x.m)[0];
+ const check=plan?measure(plan.m,seed+891):null;
+ const decision=check&&pass(check)?plan.m:null;
+ return {trials,plan,check,decision,min,m,seed}
+}
+function paintAudit(c,a){
+ c.save();c.setTransform(2,0,0,2,0,0);
+ const write=(t,x,y,sz,fg=ink,face='Arial')=>{c.font=sz+'px '+face;c.fillStyle=fg;c.fillText(t,x,y)};
+ const box=(x,y,w,h,co)=>{c.fillStyle=co;c.fillRect(x,y,w,h)};
+ box(0,0,1040,475,paper);box(0,0,1040,77,ink);
+ write('Audit trail',28,49,32,paper,'Georgia');
+ write('GOAL    ≥ '+a.min+' / 64 ON BOTH TESTS     •     ZERO FLIPS',448,47,18,sun);
+ let rows=a.trials.concat(a.check?[a.check]:[]);
+ for(const [k,label] of ['BATCH','MODEL','ORIGINAL','SWAPPED','FLIPS'].entries())write(label,[26,215,527,694,869][k],115,16,muted);
+ rows.forEach((t,j)=>{
+  const y=129+58*j,final=j===a.trials.length,good=t.low>=a.min&&!t.flips;
+  box(19,y,1000,52,final?'#d7e8ef':j%2?'#f2f0e5':pale);
+  const v=[final?'Verification':'Selection',kinds[t.m],t.a+' / 64',t.b+' / 64',String(t.flips)];
+  v.forEach((s,k)=>write(s,[27,215,527,694,869][k],y+33,22,(k===4&&t.flips)||(k===2&&t.a<a.min)||(k===3&&t.b<a.min)?rust:ink));
+  write(good?'✓':'×',963,y+34,25,good?ink:rust);
+ });
+ write(a.decision===null?'Hold for review':(a.decision===a.m?'Keep ':'Try ')+kinds[a.decision],26,407,31,ink,'Georgia');
+ write(a.decision!==null?'Both batches passed. The choice to apply this setting stays with the teacher.':a.check?'The fresh batch missed the target. No change is recommended.':'No candidate met the selection goal. The verification batch stays unused.',27,448,21,muted);
+ c.restore()
+}
 const el=id=>document.getElementById(id);
 let m=0,f=false,i=0;
 function paint(){
+ clearAudit();
  const z=run(m,f,i),r=z.r;
  for(const b of [0,1,2])el('b'+b).setAttribute('aria-pressed',String(m===b));
  el('flip').textContent=f?'Restore test paper':'Swap test paper';
@@ -150,11 +199,21 @@ function paint(){
 for(const k of [0,1,2])el('b'+k).onclick=()=>{m=k;paint()};
 el('next').onclick=()=>{i=(i+1)%24;paint()};
 el('flip').onclick=()=>{f=!f;paint()};
-el('reset').onclick=()=>{m=i=0;f=false;paint()};
+el('reset').onclick=()=>{m=i=0;f=false;el("target").value="48";paint()};
 for(const id of ['board','compact'])el(id).onclick=ev=>{
  const sm=id==='compact',w=el(id).getBoundingClientRect().width,s=(sm?400:1040)/w;
  const a=Math.floor((ev.offsetX*s-(sm?17:22))/(sm?46:75)),b=Math.floor((ev.offsetY*s-(sm?619:168))/(sm?35:87));
  if(a>=0&&a<8&&b>=0&&b<3){i=b*8+a;paint()}
+};
+function clearAudit(){el('trail').hidden=true;el('trace').textContent=''}
+el('target').onchange=clearAudit;
+el('auditGo').onclick=()=>{
+ const a=inspect(m,Number(el('target').value));
+ el('trail').hidden=false;paintAudit(el('ledger').getContext('2d'),a);
+ const explain=t=>kinds[t.m]+', '+t.a+' original, '+t.b+' swapped, '+t.flips+' flips.';
+ el('trace').textContent='Selection. '+a.trials.map(explain).join(' ')+(a.check?' Verification. '+explain(a.check):' No candidate passed.')+(a.decision===null?' Hold for review.':' Recommended setting is '+kinds[a.decision]+'.');
+ el('apply').hidden=a.decision===null||a.decision===m;
+ el('apply').onclick=()=>{if(a.decision===null)return;m=a.decision;paint();el('b'+m).focus()};
 };
 paint()
 </script></html>
