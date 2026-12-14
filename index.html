@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fieldmark • A shortcut learning lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4e9;color:#193d35;font:16px/1.5 system-ui,sans-serif}main{margin:auto;max-width:1120px;padding:18px 22px 36px}
+header,.flow{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+header{padding:0 0 14px;border-bottom:1px solid #bbc9b9;margin-bottom:22px}
+.logo{font:bold 28px Georgia}.tag,legend{font:bold 12px system-ui;letter-spacing:1.3px}
+h1{font:normal clamp(32px,5vw,54px)/1.05 Georgia;margin:0 0 8px}p{margin:0 0 13px}button,a{font:600 15px/1.3 system-ui;color:#12483e}
+button{border:1px solid #497064;border-radius:7px;background:#fffcf4;padding:10px 14px;cursor:pointer}
+button:hover{background:#e1f3e4}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #b14526;outline-offset:3px}
+button[aria-pressed=true],#flip{color:white;background:#12483e}
+fieldset{margin:0;padding:0;border:0;min-width:0}legend{margin-bottom:8px}nav{display:flex;gap:6px;flex-wrap:wrap}
+.experiment{display:grid;grid-template-columns:1fr auto;align-items:center;gap:16px;margin:24px 0 15px}
+canvas{display:block;width:100%;height:auto;border-radius:16px}#compact{display:none}
+.explain{margin-top:16px;background:#e6ecda;border-radius:12px;padding:16px 20px;max-width:100%}
+.explain p{margin:5px 0}summary{cursor:pointer;font-weight:bold;padding:12px 0}
+details{margin-top:10px;border-top:1px solid #c0cebb}footer{font-size:13px;margin-top:18px}
+@media(max-width:795px){main{padding:12px}.experiment{grid-template-columns:1fr}.tag{font-size:10px}header{margin-bottom:15px}.logo{font-size:23px}button{padding:10px;font-size:14px}#board{display:none}#compact{display:block;width:min(100%,460px);margin:auto}}
+</style>
+<main>
+<header><div class="logo">❧ Fieldmark</div><div class="tag">MACHINE LEARNING &nbsp; / &nbsp; FIELD LAB 01</div></header>
+<h1>Did it learn the leaf or the paper?</h1>
+<p>Train a classifier on 80 illustrated leaves. Change only the backing paper and test the same 24 unseen leaves again.</p>
+<div class="experiment">
+<fieldset><legend>01 &nbsp; TRAIN A MODEL</legend><nav aria-label="Training method">
+<button id="b0" aria-pressed="true">Matched paper</button><button id="b1" aria-pressed="false">Balanced paper</button><button id="b2" aria-pressed="false">Hide paper</button></nav></fieldset>
+<fieldset><legend>02 &nbsp; TEST THE SHORTCUT</legend><nav aria-label="Test controls"><button id="flip">Swap test paper</button><button id="next">Next leaf →</button><button id="reset">Reset</button></nav></fieldset>
+</div>
+<canvas id="board" width="2080" height="950" role="img" aria-label="Two accuracy scores, predictions for 24 leaves, and a detailed specimen with model evidence"></canvas>
+<canvas id="compact" width="800" height="1510" role="img" aria-label="Selected leaf and accuracy on both sets"></canvas>
+<div class="explain" aria-live="polite" aria-atomic="true"><strong id="headline"></strong><p id="note"></p><p id="readout"></p></div>
+<details><summary>What the model sees, how it learns and what to try</summary>
+<p>Each illustration comes from two inputs. One is a continuous width score, which also controls the drawing. The other represents the backing paper, with +1 for gold and −1 for blue. The model receives those numbers directly. It never reads pixels or identifies real plants. The two fictional groups overlap in width.</p>
+<p>In matched training every broad-class leaf sits on gold and every slim-class leaf on blue. Balanced training pairs the same leaves with 20 gold and 20 blue sheets per class. Hide paper sets its feature to zero for both training and testing. The original test set follows the matched convention. Swapping reverses the convention for exactly the same leaves.</p>
+<p>Logistic regression fits two weights and a bias with 350 gradient steps, a learning rate of 0.18 and an L2 penalty of 0.015 on the weights. The signed contributions shown are the feature values multiplied by those weights. A positive total including the bias predicts Broad. The displayed score is a model estimate, not a calibrated probability.</p>
+<p>Try predicting what happens after the swap before pressing it. Which model would you carry into another classroom? Inspect a remaining error after hiding the paper. A narrow sample, ambiguous labels and other shortcuts could still matter.</p>
+<p>This is a synthetic teaching experiment. The test data illustrate one specific shift and cannot establish real-world accuracy or fairness. No uploads, personal information, external requests by the app or persistent storage.</p>
+</details>
+<footer>Anıl Göktaş · AI disclosure · OpenAI Codex generated the concept, synthetic data generator, model code, interface, original illustrations and text.</footer>
+</main>
+<script>
+const kinds=['Matched paper','Balanced paper','Hide paper'];
+const cls=y=>y>0?'Broad':'Slim', sigmoid=z=>1/(1+Math.exp(-z));
+function sample(k,seed){
+ let r=seed;
+ function rnd(){r=(Math.imul(1664525,r)+1013904223)>>>0;return r/4294967296}
+ return Array.from({length:k},(_,i)=>{
+  const y=i%2===0?1:-1;
+  const x=Math.min(1.3,Math.max(-1.3,.54*y+(rnd()+rnd()+rnd()-1.5)*.98));
+  return {x,y,i}
+ })
+}
+const train=sample(80,706),test=sample(24,1294);
+function fit(m){
+ let a=0,b=0,c=0;
+ for(let j=0;j<350;j++){
+  let s=0,g=0,h=0;
+  for(const {x,y,i} of train){
+   const p=m===2?0:m===1?(i%4<2?1:-1):y;
+   const d=sigmoid(a*x+b*p+c)-(y+1)/2;
+   s+=d*x;g+=d*p;h+=d;
+  }
+  a-=.18*(s/80+.015*a);b-=.18*(g/80+.015*b);c-=.18*h/80;
+ }
+ return {a,b,c,m}
+}
+function infer(model,row,flip){
+ let {a,b,c,m}=model;
+ let p=flip?-row.y:row.y,u=a*row.x,v=b*(m===2?0:p),prob=sigmoid(u+v+c),pred=prob>.5?1:-1;
+ return {...row,p,u,v,prob,pred,ok:pred===row.y,score:Math.round(100*Math.max(prob,1-prob))}
+}
+function run(m,f,i){
+ const model=fit(m),groups=[false,true].map(flag=>test.map(row=>infer(model,row,flag)));
+ const sums=groups.map(rs=>rs.filter(r=>r.ok).length);
+ return {m,f,i,model,groups,sums,shown:groups[+f],r:groups[+f][i],changed:groups[0].filter((r,j)=>groups[1][j].pred!==r.pred).length}
+}
+const ink='#183f36',muted='#426358',sea='#b9dced',sun='#f6cd71',paper='#fffdf5',rust='#9f381d',pale='#e4ebda';
+const signed=n=>(n>=0?'+':'−')+Math.abs(n).toFixed(2);
+function draw(c,z,small=false){
+ const {r,shown,model,sums,f,m,i}=z;
+ const rect=(x,y,w,h,b)=>{c.fillStyle=b;c.fillRect(x,y,w,h)};
+ const line=(x,y,X,Y,b,w=1)=>{c.strokeStyle=b;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()};
+ const text=(t,x,y,size,b=ink,bold=false,face='Arial')=>{c.fillStyle=b;c.font=(bold?'bold ':'')+size+'px '+face;c.fillText(t,x,y)};
+ const leaf=(q,X,Y,s)=>{
+  c.save();c.translate(X,Y);c.scale(s,s);c.rotate(-.27);
+  const width=22+q.x*11;
+  c.fillStyle='#13634e';c.beginPath();c.moveTo(0,35);c.bezierCurveTo(-width*1.34,21,-width*1.22,-13,0,-41);c.bezierCurveTo(width*1.22,-13,width*1.34,21,0,35);c.fill();
+  line(0,43,0,-32,'#ebefbf',1.8);for(let j=0;j<5;j++){let v=21-j*8;let t=width*(.85-j*.064);line(0,v,-t,v-11,'#c4e2a4',.95);line(0,v,t,v-11,'#c4e2a4',.95)}
+  c.restore();
+ };
+ c.save();c.setTransform(2,0,0,2,0,0);
+ rect(0,0,small?400:1040,small?755:475,paper);
+ function specimen(){
+   rect(0,0,400,475,ink);
+   text('SPECIMEN   /   '+String(i+1).padStart(2,'0')+' OF 24',24,32,14,'#d7e9c9',true);
+   text(r.ok?'CORRECT':'ERROR',286,32,14,r.ok?'#c7efb6':'#ffbc90',true);
+   rect(24,50,352,206,r.p===1?sun:sea);
+   leaf(r,200,149,2.2);text(r.p===1?'GOLD':'BLUE',36,240,12,ink,true);
+   text('LABEL',25,284,12,'#beddce',true);text('MODEL',182,284,12,'#beddce',true);
+   text(cls(r.y),25,322,32,paper,false,'Georgia');text(cls(r.pred)+'  '+r.score+'%',182,322,30,paper,false,'Georgia');
+   line(24,338,376,338,'#729084');text('SIGNED EVIDENCE',25,363,13,'#d7e9c9',true);
+   for(const [k,n] of [r.u,r.v,model.c].entries()){
+    let y=388+k*28;
+    text(['Width','Paper','Bias'][k],25,y,15,paper);
+    line(119,y-5,298,y-5,'#486d62',2);line(208,y-13,208,y+3,paper);
+    rect(208,y-10,n*19,10,n>=0?'#f9d37f':'#a3d9f0');text(signed(n),314,y,16,paper,true)
+   }
+ }
+ if(small){specimen();c.translate(0,475)}
+ const w=small?400:640;
+ for(let k=0;k<2;k++){
+  let x=k*w/2;
+  rect(x,0,w/2,small?98:118,+f===k?pale:paper);
+  text(k?'SWAPPED PAPER':'ORIGINAL PAPER',x+18,27,small?12:14,muted,true);
+  text(sums[k]+' / 24',x+17,small?68:76,small?30:40,ink,false,'Georgia');
+  text(Math.round(sums[k]/24*100)+'%',x+(small?130:179),small?66:74,small?17:22,ink,true);
+  if(k===+f)rect(x,small?94:113,w/2,4,'#358161')
+ }
+ if(small){
+  text(kinds[m]+'   /   '+(f?'Swapped':'Original'),18,128,17,ink,true);
+  shown.forEach((q,j)=>{let x=17+j%8*46,y=144+Math.floor(j/8)*35;rect(x,y,40,30,j===i?ink:q.ok?pale:'#ffe4d5');text((j+1)+(q.ok?' ·':' ×'),x+4,y+20,13,j===i?paper:q.ok?ink:rust,true)});
+  text('×  Wrong prediction      ·  Correct',18,271,14,ink)
+ }else{
+   text(kinds[m].toUpperCase()+'    /    '+(f?'SWAPPED':'ORIGINAL')+' TEST',23,151,15,ink,true);
+   text('×  Error',540,151,15,rust,true);
+   shown.forEach((q,j)=>{
+     let x=22+j%8*75,y=168+Math.floor(j/8)*87;
+     if(j===i)rect(x-4,y-4,74,84,ink);rect(x,y,66,76,q.p===1?sun:sea);leaf(q,x+33,y+35,.712);
+     if(!q.ok){rect(x+45,y,21,21,rust);text('×',x+50,y+16,18,paper,true)}
+     text(String(j+1),x+4,y+71,11,ink,true)
+   });
+   text('Select a leaf to inspect the evidence. Width and labels stay fixed.',23,453,16,muted);
+   c.translate(640,0);specimen()
+ }
+ c.restore()
+}
+const el=id=>document.getElementById(id);
+let m=0,f=false,i=0;
+function paint(){
+ const z=run(m,f,i),r=z.r;
+ for(const b of [0,1,2])el('b'+b).setAttribute('aria-pressed',String(m===b));
+ el('flip').textContent=f?'Restore test paper':'Swap test paper';
+ draw(el('board').getContext('2d'),z);
+ draw(el('compact').getContext('2d'),z,true);
+ el('headline').textContent=kinds[m]+' · '+z.sums[+f]+' correct now · '+z.changed+' of 24 predictions change when the paper swaps.';
+ el('note').textContent=m===0?(f?'Every label stayed fixed, but the model followed the background. Choose Balanced paper to retrain.':'Gold always accompanied Broad in training. Blue always accompanied Slim. What will happen when you swap the paper?'):m===1?'Both classes now appear equally often on each paper. Compare leaf 4 with its true label. Hiding the paper removes its small remaining influence.':'The paper contributes zero. The shape distributions overlap, so width alone cannot resolve every example. Use Next leaf to inspect the errors.';
+ el('readout').textContent='Leaf '+(i+1)+' · '+(f?'Swapped':'Original')+' · '+(r.p===1?'Gold':'Blue')+' · Label '+cls(r.y)+' · Prediction '+cls(r.pred)+' ('+r.score+'% model score) · Width '+signed(r.u)+' · Paper '+signed(r.v)+' · Bias '+signed(z.model.c)+'.';
+}
+for(const k of [0,1,2])el('b'+k).onclick=()=>{m=k;paint()};
+el('next').onclick=()=>{i=(i+1)%24;paint()};
+el('flip').onclick=()=>{f=!f;paint()};
+el('reset').onclick=()=>{m=i=0;f=false;paint()};
+for(const id of ['board','compact'])el(id).onclick=ev=>{
+ const sm=id==='compact',w=el(id).getBoundingClientRect().width,s=(sm?400:1040)/w;
+ const a=Math.floor((ev.offsetX*s-(sm?17:22))/(sm?46:75)),b=Math.floor((ev.offsetY*s-(sm?619:168))/(sm?35:87));
+ if(a>=0&&a<8&&b>=0&&b<3){i=b*8+a;paint()}
+};
+paint()
+</script></html>
