@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const src=fs.readFileSync(__dirname+'/index.html','utf8').split('<script>')[1].split('const el=id=>')[0];
-const {train,test,run}=Function(src+';return {train,test,run}')();
+const {train,test,run,inspect}=Function(src+';return {train,test,run,inspect}')();
 assert.equal(train.length,80);
 assert.equal(test.length,24);
 assert.equal(train.filter(t=>t.y>0).length,40);
@@ -16,3 +16,13 @@ for(let m=0;m<3;m++){
  }
  console.log(m,z.sums,z.changed,'passed');
 }
+
+const simple=inspect(0,48),strict=inspect(0,55),unattainable=inspect(0,60);
+assert.deepEqual(simple.trials.map(t=>[t.a,t.b,t.flips]),[[64,0,64],[58,53,5],[57,57,0]]);
+assert.equal(simple.decision,2);
+assert.equal(simple.check.low,52);
+assert.equal(strict.decision,null);
+assert.equal(strict.check.low,52);
+assert.equal(unattainable.check,null);
+assert.equal(inspect(2,48).trials.length,1);
+console.log('Probe, retrain, verify, abstain and early stop passed.');
